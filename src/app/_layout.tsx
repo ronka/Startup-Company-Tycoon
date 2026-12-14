@@ -9,10 +9,14 @@ import { useScreenTracking } from '@/analytics/use-screen-tracking';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { NotificationManager } from '@/components/game/notification-manager';
 import { GameProvider, useGame } from '@/state/game-store';
+import { resolveInstallCohort } from '@/state/install-cohort';
 import { LeaderboardProvider } from '@/state/leaderboard-provider';
 import '@/src/global.css';
 
 SplashScreen.preventAutoHideAsync();
+// At module load, before any provider effect writes storage: the cohort read
+// has to see a brand-new install as brand-new (see `install-cohort.ts`).
+resolveInstallCohort().catch(() => {});
 
 export default function RootLayout() {
   return (

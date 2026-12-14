@@ -10,19 +10,31 @@ import {
   progressReminderContentFor,
   weeksBackContentFor,
 } from '@/state/notification-content';
+import { D1_HOOK_COHORT, installCohortNow, resolveInstallCohort, timeSinceAssignment } from '@/state/install-cohort';
 import { requestNotificationPermissionOnce } from '@/state/notification-permission';
 import {
+  landsOnLaterCalendarDay,
   REENGAGEMENT_HOUR,
   REMINDER_SEQUENCE,
   secondsUntilReminder,
   secondsUntilWeeksBack,
 } from '@/state/notification-schedule';
 import { useGame } from '@/state/game-store';
-import { isWeekBudgetExhausted, weekBankFullAt, type PurchasedWeeksPool, type WeekBudget } from '@/state/week-budget';
+import {
+  dateKey,
+  isWeekBudgetExhausted,
+  weekBankFullAt,
+  type PurchasedWeeksPool,
+  type WeekBudget,
+} from '@/state/week-budget';
 
 const HAS_LAUNCHED_BEFORE_KEY = 'startup-tycoon/notifications/has-launched-before';
 /** Fixed, so each backgrounding replaces the one pending bank-full nudge rather than stacking. */
 const WEEKS_BACK_ID = 'startup-tycoon-weeks-back';
+/** Local day `day1_reminder_scheduled` was last sent — it counts installs per day, not reschedules. */
+const DAY1_SCHEDULED_TRACKED_DAY_KEY = 'startup-tycoon/notifications/day1-scheduled-tracked-day';
+/** The last delivered day-1 reminder already counted as `day1_reminder_opened`. */
+const DAY1_OPENED_LAST_KEY = 'startup-tycoon/notifications/day1-opened-last';
 
 const IS_WEB = Platform.OS === 'web';
 
@@ -53,16 +65,24 @@ async function scheduleReengagementNotification(state: Parameters<typeof notific
   // meant to land in. Re-deriving the same 09:00 instants keeps rescheduling
   // genuinely idempotent.
   const now = new Date();
+  // The day-1 flow (new installs only) never spends the day-1 slot later the
+  // same morning: an install at 7am gets tomorrow's 9am, not today's.
+  const cohort = installCohortNow();
+  const firstOnNextCalendarDay = cohort?.cohort === D1_HOOK_COHORT;
   const scheduled = REMINDER_SEQUENCE.map((reminder) => ({
     reminder,
     content: reminder.day === 1 ? nextMorning : later,
-    seconds: secondsUntilReminder(now, REENGAGEMENT_HOUR, reminder.day),
+    seconds: secondsUntilReminder(now, REENGAGEMENT_HOUR, reminder.day, { firstOnNextCalendarDay }),
   }));
   await Promise.all(
     scheduled.map(({ reminder, content, seconds }) =>
       Notifications.scheduleNotificationAsync({
         identifier: reminder.id,
-        content: { title: content.title, body: content.body, data: { url: '/hq', reminder_day: reminder.day } },
+        content: {
+          title: content.title,
+          body: content.body,
+          data: { url: '/hq', reminder_day: reminder.day, agenda_kind: content.kind },
+        },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
           seconds,
@@ -80,6 +100,48 @@ async function scheduleReengagementNotification(state: Parameters<typeof notific
     target_hour: REENGAGEMENT_HOUR,
     agenda_kind: nextMorning.kind,
     reminders: scheduled.length,
+  });
+  await trackDay1ReminderScheduled(now, scheduled[0].seconds, nextMorning.kind);
+}
+
+/**
+ * `day1_reminder_scheduled`, at most once per local day: the reminder
+ * sequence is rescheduled on every backgrounding, and what D1 needs is
+ * whether an install went to bed with a deliverable next-day reminder, not
+ * how many times it backgrounded.
+ */
+async function trackDay1ReminderScheduled(now: Date, seconds: number, agendaKind: string): Promise<void> {
+  const today = dateKey(now);
+  if ((await AsyncStorage.getItem(DAY1_SCHEDULED_TRACKED_DAY_KEY)) === today) return;
+  await AsyncStorage.setItem(DAY1_SCHEDULED_TRACKED_DAY_KEY, today);
+  const cohort = await resolveInstallCohort();
+  const since = cohort ? timeSinceAssignment(cohort, now.getTime()) : null;
+  track(EVENTS.DAY1_REMINDER_SCHEDULED, {
+    delay_seconds: seconds,
+    hours_until: Math.round((seconds / 3600) * 10) / 10,
+    lands_next_calendar_day: landsOnLaterCalendarDay(now, seconds),
+    agenda_kind: agendaKind,
+    days_since_install: since?.days ?? null,
+    hours_since_install: since?.hours ?? null,
+  });
+}
+
+/**
+ * `day1_reminder_opened` for a tapped day-1 reminder, once per delivered
+ * notification. `getLastNotificationResponseAsync` can hand the same response
+ * back on later launches, so the delivery is remembered.
+ */
+async function trackDay1ReminderOpened(notification: Notifications.Notification): Promise<void> {
+  const deliveryKey = `${notification.request.identifier}@${notification.date}`;
+  if ((await AsyncStorage.getItem(DAY1_OPENED_LAST_KEY)) === deliveryKey) return;
+  await AsyncStorage.setItem(DAY1_OPENED_LAST_KEY, deliveryKey);
+  const cohort = await resolveInstallCohort();
+  const since = cohort ? timeSinceAssignment(cohort, Date.now()) : null;
+  const agendaKind = notification.request.content.data?.agenda_kind;
+  track(EVENTS.DAY1_REMINDER_OPENED, {
+    days_since_install: since?.days ?? null,
+    hours_since_install: since?.hours ?? null,
+    agenda_kind: typeof agendaKind === 'string' ? agendaKind : null,
   });
 }
 
@@ -150,6 +212,7 @@ export function NotificationManager() {
           reminder_day: typeof reminderDay === 'number' ? reminderDay : null,
           reminder_kind: typeof reminderKind === 'string' ? reminderKind : 'agenda',
         });
+        if (reminderDay === 1) trackDay1ReminderOpened(notification).catch(() => {});
         router.push(url as Parameters<typeof router.push>[0]);
       }
     }

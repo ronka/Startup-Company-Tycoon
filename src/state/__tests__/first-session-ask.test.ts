@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { FIRST_SESSION_ASK_WEEK, firstSessionAskDue, type FirstSessionAskInput } from '../first-session-ask';
+import {
+  D1_HOOK_ASK_WEEK,
+  FIRST_SESSION_ASK_WEEK,
+  firstSessionAskDue,
+  firstSessionAskVariantFor,
+  firstSessionAskWeekFor,
+  type FirstSessionAskInput,
+} from '../first-session-ask';
 
 const due: FirstSessionAskInput = {
   week: FIRST_SESSION_ASK_WEEK,
@@ -46,5 +53,33 @@ describe('firstSessionAskDue', () => {
 
   it('never asks on web', () => {
     expect(firstSessionAskDue({ ...due, isWeb: true })).toBe(false);
+  });
+});
+
+describe('first-session ask by install cohort', () => {
+  it('asks new installs (d1_hook_v1) a week earlier, with the come-back-tomorrow variant', () => {
+    expect(firstSessionAskVariantFor('d1_hook_v1')).toBe('come_back_tomorrow');
+    expect(firstSessionAskWeekFor('come_back_tomorrow')).toBe(D1_HOOK_ASK_WEEK);
+    expect(D1_HOOK_ASK_WEEK).toBeLessThan(FIRST_SESSION_ASK_WEEK);
+    expect(firstSessionAskDue({ ...due, week: D1_HOOK_ASK_WEEK, cohort: 'd1_hook_v1' })).toBe(true);
+    expect(firstSessionAskDue({ ...due, week: D1_HOOK_ASK_WEEK - 1, cohort: 'd1_hook_v1' })).toBe(false);
+  });
+
+  it('leaves existing installs exactly as before: week 3, original copy', () => {
+    expect(firstSessionAskVariantFor('legacy')).toBe('investors_check_in');
+    expect(firstSessionAskDue({ ...due, week: D1_HOOK_ASK_WEEK, cohort: 'legacy' })).toBe(false);
+    expect(firstSessionAskDue({ ...due, week: FIRST_SESSION_ASK_WEEK, cohort: 'legacy' })).toBe(true);
+  });
+
+  it('waits while the cohort read is in flight rather than guessing', () => {
+    expect(firstSessionAskDue({ ...due, week: FIRST_SESSION_ASK_WEEK + 2, cohort: null })).toBe(false);
+  });
+
+  it('keeps every other gate for the new cohort too', () => {
+    const d1 = { ...due, week: D1_HOOK_ASK_WEEK, cohort: 'd1_hook_v1' };
+    expect(firstSessionAskDue({ ...d1, isWeb: true })).toBe(false);
+    expect(firstSessionAskDue({ ...d1, atWall: true })).toBe(false);
+    expect(firstSessionAskDue({ ...d1, softAskShown: true })).toBe(false);
+    expect(firstSessionAskDue({ ...d1, permissionUnspent: false })).toBe(false);
   });
 });

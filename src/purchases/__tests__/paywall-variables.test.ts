@@ -58,6 +58,29 @@ describe('paywallVariablesFor', () => {
     expect(vars.teaser!.endsWith('…')).toBe(true);
   });
 
+  it('sends nextFreeWeekIn for out_of_weeks only', () => {
+    expect(paywallVariablesFor({ companyName: 'Acme', week: 12, minutesUntilNextFreeWeek: 23 }, 'out_of_weeks')).toEqual({
+      companyName: 'Acme',
+      week: 12,
+      nextFreeWeekIn: '23 min',
+    });
+    expect(paywallVariablesFor({ minutesUntilNextFreeWeek: 65 }, 'out_of_weeks')).toEqual({ nextFreeWeekIn: '1 h 5 min' });
+    expect(paywallVariablesFor({ minutesUntilNextFreeWeek: 120 }, 'out_of_weeks')).toEqual({ nextFreeWeekIn: '2 h' });
+    // Nothing accruing (full bank) or a nonsense value: omitted, so the editor default shows.
+    expect(paywallVariablesFor({ minutesUntilNextFreeWeek: null }, 'out_of_weeks')).toEqual({});
+    expect(paywallVariablesFor({ minutesUntilNextFreeWeek: 0 }, 'out_of_weeks')).toEqual({});
+  });
+
+  it('leaves the cliffhanger and hud variables exactly as before when the wait is known', () => {
+    expect(
+      paywallVariablesFor({ companyName: 'Acme', week: 10, card, minutesUntilNextFreeWeek: 23 }, 'cliffhanger'),
+    ).toEqual({ companyName: 'Acme', week: 10, ...card });
+    expect(paywallVariablesFor({ companyName: 'Acme', week: 10, minutesUntilNextFreeWeek: 23 }, 'hud')).toEqual({
+      companyName: 'Acme',
+      week: 10,
+    });
+  });
+
   it('documents a default for every key', () => {
     expect(Object.keys(PAYWALL_VARIABLE_DEFAULTS).sort()).toEqual([...PAYWALL_VARIABLE_KEYS].sort());
   });

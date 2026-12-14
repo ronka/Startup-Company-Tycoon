@@ -178,9 +178,37 @@ export const EVENTS = {
    * `notification_permission_requested` with `trigger: first_session`.
    */
   FIRST_SESSION_ASK_SHOWN: 'first_session_ask_shown',
-  /** How the first-session soft ask was answered — `{ accepted, week }`. */
+  /**
+   * How the first-session soft ask was answered — `{ accepted, week }`. Both
+   * soft-ask events also carry `variant`: 'come_back_tomorrow' (the
+   * `d1_hook_v1` install cohort: week 2, shows tomorrow's 9am notification)
+   * or 'investors_check_in' (everyone else: week 3, the original copy).
+   */
   FIRST_SESSION_ASK_ANSWERED: 'first_session_ask_answered',
   REENGAGEMENT_NOTIFICATION_SCHEDULED: 'reengagement_notification_scheduled',
+  /**
+   * Once per install, on the first launch that runs the cohort code — `{
+   * install_cohort, reason }`. `install_cohort` is 'd1_hook_v1' for a brand-new
+   * install (the day-1 retention flow) or 'legacy' for one that existed before
+   * it; it is also set once as a person property and registered as a super
+   * property on every event. The D1 cohort's start event.
+   */
+  INSTALL_COHORT_ASSIGNED: 'install_cohort_assigned',
+  /**
+   * A day-1 reminder is pending and can be delivered (permission granted) —
+   * `{ delay_seconds, hours_until, lands_next_calendar_day, agenda_kind,
+   * days_since_install, hours_since_install }`. At most once per local day per
+   * install (the re-engagement sequence reschedules on every backgrounding;
+   * this counts installs, not reschedules). Read with `install_cohort`.
+   */
+  DAY1_REMINDER_SCHEDULED: 'day1_reminder_scheduled',
+  /**
+   * The day-1 reminder was tapped and the player came back through it — `{
+   * days_since_install, hours_since_install, agenda_kind }`. Deduplicated per
+   * delivered notification (iOS can hand back the same response on later
+   * launches, which still double-counts `notification_opened`).
+   */
+  DAY1_REMINDER_OPENED: 'day1_reminder_opened',
   /**
    * The app backgrounded at the wall, with notifications allowed — `{
    * delay_seconds, skipped }`. `delay_seconds` is when the "your sprint's
@@ -220,6 +248,15 @@ export const EVENTS = {
    * quoted a live store price.
    */
   CLIFFHANGER_FIND_OUT_TAPPED: 'cliffhanger_find_out_tapped',
+  /**
+   * The out_of_weeks buy button on the closing panel was tapped (the one that
+   * used to read "Pull an all-nighter") — `{ source, price_shown, weeks,
+   * price_label, minutes_until_next_week, copy_variant }`. Sits between
+   * `day_complete_shown` and `paywall_presentation_attempted` /
+   * `paywall_shown` (trigger `out_of_weeks`) in the conversion funnel.
+   * `copy_variant` is 'skip_the_wait_v1'.
+   */
+  OUT_OF_WEEKS_BUY_TAPPED: 'out_of_weeks_buy_tapped',
   /**
    * How the end-of-day panel was closed — `{ action }` is 'dismiss' |
    * 'buy_weeks' | 'remind_me' | 'action_tip' | 'first_all_nighter'.
