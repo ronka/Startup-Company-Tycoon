@@ -11,7 +11,16 @@
  */
 
 /** Exact keys, as defined (or to be defined) in the RevenueCat paywall editor. */
-export const PAYWALL_VARIABLE_KEYS = ['companyName', 'week', 'title', 'teaser', 'choiceA', 'choiceB', 'stakes'] as const;
+export const PAYWALL_VARIABLE_KEYS = [
+  'companyName',
+  'week',
+  'title',
+  'teaser',
+  'choiceA',
+  'choiceB',
+  'stakes',
+  'nextFreeWeekIn',
+] as const;
 export type PaywallVariableKey = (typeof PAYWALL_VARIABLE_KEYS)[number];
 
 export interface PaywallVariables {
@@ -23,6 +32,11 @@ export interface PaywallVariables {
   choiceA?: string;
   choiceB?: string;
   stakes?: string;
+  /**
+   * out_of_weeks only: when the next free week lands, e.g. "23 min" — so the
+   * paywall can frame packs against the wait. Omitted when nothing is accruing.
+   */
+  nextFreeWeekIn?: string;
 }
 
 /** Suggested editor defaults, for the paywall setup (see the PR). Never sent by the app. */
@@ -34,6 +48,7 @@ export const PAYWALL_VARIABLE_DEFAULTS: Required<PaywallVariables> = {
   choiceA: 'One path',
   choiceB: 'The other',
   stakes: 'Cash, morale, or market share are on the line',
+  nextFreeWeekIn: 'under an hour',
 };
 
 /** The slice of a pinned card the paywall needs — `CliffhangerTeaser` satisfies it. */
@@ -50,6 +65,8 @@ export interface PaywallVariablesInput {
   week?: number | null;
   /** The pinned card; only used for the cliffhanger trigger. */
   card?: PaywallCardInput | null;
+  /** Minutes until the next free week; only used for the out_of_weeks trigger. */
+  minutesUntilNextFreeWeek?: number | null;
 }
 
 /** Long enough for any real title or teaser; short enough that a broken value can't flood the paywall layout. */
@@ -57,6 +74,16 @@ export const MAX_VARIABLE_LENGTH = 140;
 
 /** The trigger whose paywall talks about the pinned card. Matches `BuyWeeksTrigger`'s `'cliffhanger'`. */
 const CLIFFHANGER_TRIGGER = 'cliffhanger';
+/** The trigger whose paywall can frame packs against the free wait. Matches `BuyWeeksTrigger`'s `'out_of_weeks'`. */
+const OUT_OF_WEEKS_TRIGGER = 'out_of_weeks';
+
+/** "23 min" / "1 h 5 min". Kept here (not imported from `src/state`) so this module stays dependency-free. */
+function formatWait(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
 
 function clean(value: string | null | undefined): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -68,7 +95,8 @@ function clean(value: string | null | undefined): string | undefined {
 /**
  * Variables for a paywall opened from `trigger`. Every trigger gets the
  * company and week (harmless if the paywall ignores them); only the
- * cliffhanger trigger gets the card fields, and only when a card is pinned.
+ * cliffhanger trigger gets the card fields, and only when a card is pinned;
+ * only out_of_weeks gets `nextFreeWeekIn`.
  */
 export function paywallVariablesFor(input: PaywallVariablesInput, trigger: string): PaywallVariables {
   const vars: PaywallVariables = {};
@@ -90,6 +118,10 @@ export function paywallVariablesFor(input: PaywallVariablesInput, trigger: strin
       const cleaned = clean(value);
       if (cleaned) vars[key] = cleaned;
     }
+  }
+  const minutes = input.minutesUntilNextFreeWeek;
+  if (trigger === OUT_OF_WEEKS_TRIGGER && typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0) {
+    vars.nextFreeWeekIn = formatWait(Math.ceil(minutes));
   }
   return vars;
 }

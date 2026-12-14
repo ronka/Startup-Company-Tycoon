@@ -49,6 +49,7 @@ import {
 import { buildSyncPayload, mergeEntitlements, type ServerEntitlements } from '@/purchases/entitlement-sync';
 import { arcMidpointEvent, arcPropsFor, arcSyncEvents, pinBeat } from '@/state/arc-analytics';
 import { initialStreak, updateStreak, type StreakState } from '@/state/daily-streak';
+import { registerInstallCohort } from '@/state/install-cohort';
 import {
   initialRollBudget,
   isRollBudgetExhausted,
@@ -1488,6 +1489,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       // New anonymous identity so a fresh setup isn't attributed to the old player.
       posthog.reset();
       registerAnalyticsRelease();
+      // The install cohort survives a reset (it describes the install, not the player's runs).
+      registerInstallCohort();
       // State→null lets the autosave effect remove the save key, and the fresh
       // week budget / run history are written by their own effects. Profile
       // and streak are guarded against null-persist, so their keys never

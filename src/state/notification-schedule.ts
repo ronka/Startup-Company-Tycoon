@@ -50,11 +50,24 @@ export type ReminderDay = (typeof REMINDER_SEQUENCE)[number]['day'];
 
 /**
  * Seconds from `now` until local `hour` o'clock on sequence day `day`, where
- * day 1 is whatever `secondsUntilNextLocalHour` targets. Stepped by calendar
+ * day 1 is whatever `secondsUntilNextLocalHour` targets — or, with
+ * `firstOnNextCalendarDay` (the `d1_hook_v1` install cohort), never earlier
+ * than tomorrow. Stepped by calendar
  * date rather than by 86 400 s, for the same DST reason as that function.
  */
-export function secondsUntilReminder(now: Date, hour: number, day: number): number {
+export function secondsUntilReminder(
+  now: Date,
+  hour: number,
+  day: number,
+  options: { firstOnNextCalendarDay?: boolean } = {},
+): number {
   const first = new Date(now.getTime() + secondsUntilNextLocalHour(now, hour) * 1000);
+  // Before `hour`, the next `hour` o'clock is later *today* — a nudge that can't
+  // bring a player back on day 1, and that pushes day 3 to day 2 of the
+  // sequence. The day-1 flow anchors the sequence on tomorrow instead.
+  if (options.firstOnNextCalendarDay && first.toDateString() === now.toDateString()) {
+    first.setDate(first.getDate() + 1);
+  }
   const target = new Date(first.getFullYear(), first.getMonth(), first.getDate() + (day - 1), hour, 0, 0, 0);
   return Math.round((target.getTime() - now.getTime()) / 1000);
 }
@@ -89,4 +102,12 @@ export function secondsUntilWeeksBack(
     return { skipped: 'near_morning_nudge' };
   }
   return { seconds };
+}
+
+/** Whether a reminder `seconds` from `now` lands on a later local calendar day than `now`. */
+export function landsOnLaterCalendarDay(now: Date, seconds: number): boolean {
+  const at = new Date(now.getTime() + seconds * 1000);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const that = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
+  return that > today;
 }

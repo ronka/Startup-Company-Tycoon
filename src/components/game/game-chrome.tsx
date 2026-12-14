@@ -20,17 +20,23 @@ import { isNotableWeek } from '@/game/digest';
 import { deriveWeeklyStats } from '@/lib/derived-stats';
 import { actionNowFor, cliffhangerTeaserFor, tomorrowAgendaFor, type ActionNow } from '@/state/day-close';
 import type { BuyWeeksSource, BuyWeeksTrigger, useBuyWeeksFlow } from '@/state/buy-weeks-flow';
-import { firstSessionAskDue } from '@/state/first-session-ask';
+import { firstSessionAskDue, firstSessionAskVariantFor } from '@/state/first-session-ask';
 import { DAY_COMPLETE_STORAGE_KEY, useGame } from '@/state/game-store';
+import { useInstallCohort } from '@/state/install-cohort';
 import { useLeaderboard } from '@/state/leaderboard-provider';
 import {
   firstSessionSoftAskShown,
   markFirstSessionSoftAskShown,
   notificationAskSpentOnDateKey,
 } from '@/state/notification-permission';
+import { notificationContentFor } from '@/state/notification-content';
+import {
+  minutesUntilNextFreeWeek,
+  OUT_OF_WEEKS_COPY_VARIANT,
+} from '@/state/out-of-weeks-offer';
 import { missionsReviewOnRecapDismiss, notificationAskSettled } from '@/state/review-ask';
 import { reportReviewSuppressed, requestReviewOnce } from '@/state/store-review';
-import { dateKey, FIRST_ALL_NIGHTER_WEEKS, isWeekBudgetExhausted } from '@/state/week-budget';
+import { dateKey, FIRST_ALL_NIGHTER_WEEKS, isWeekBudgetExhausted, nextWeekRegenAt } from '@/state/week-budget';
 
 /**
  * Local calendar day the end-of-day panel was last shown for. This module is
@@ -153,6 +159,11 @@ export function GameChrome({
   const [dayCompleteSource, setDayCompleteSource] = useState<'auto' | 'chip'>('auto');
   // The live price the cliffhanger buttons quote; null until (and unless) it loads.
   const [priceTeaser, setPriceTeaser] = useState<PriceTeaser | null>(null);
+  // The same for the out_of_weeks button, from the `weeks` offering its paywall opens.
+  const [outOfWeeksPrice, setOutOfWeeksPrice] = useState<PriceTeaser | null>(null);
+  // Which first-session flow this install gets (null while the read is in flight).
+  const installCohort = useInstallCohort();
+  const softAskVariant = firstSessionAskVariantFor(installCohort);
   // First-session soft ask. The two reads are null until they land.
   const [permissionUnspent, setPermissionUnspent] = useState<boolean | null>(null);
   const [softAskShown, setSoftAskShown] = useState<boolean | null>(null);
@@ -227,6 +238,24 @@ export function GameChrome({
     };
   }, [wantsPriceTeaser]);
 
+  // The out_of_weeks button quotes the cheapest `weeks` pack. Fetched once, the
+  // first time the wall could show that button (any wall but the free first one).
+  const wantsOutOfWeeksPrice =
+    purchasesAvailable && budgetExhausted && !firstAllNighterOffered && outOfWeeksPrice === null;
+  useEffect(() => {
+    if (!wantsOutOfWeeksPrice) return;
+    let cancelled = false;
+    getWeeksPriceTeaser('out_of_weeks')
+      .then((teaser) => {
+        if (!cancelled && teaser) setOutOfWeeksPrice(teaser);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [wantsOutOfWeeksPrice]);
+  const nextFreeWeekAt = weekBudget ? (nextWeekRegenAt(weekBudget)?.getTime() ?? null) : null;
+
   // The soft ask owns the screen from the moment it opens until the OS dialog
   // it leads to has been requested.
   const softAskBusy = softAskVisible || softAskAccepted;
@@ -270,6 +299,10 @@ export function GameChrome({
       all_nighter_offer: firstAllNighterOffered,
       // The all-nighter gift replaces the priced button, so no price is shown then.
       price_shown: agenda?.kind === 'cliffhanger' && priceTeaser !== null && !firstAllNighterOffered,
+      // The out_of_weeks button (non-cliffhanger walls after the first): its
+      // own price, and the free alternative it's set against.
+      oow_price_shown: agenda?.kind !== 'cliffhanger' && outOfWeeksPrice !== null && !firstAllNighterOffered,
+      minutes_until_next_week: minutesUntilNextFreeWeek(weekBudget, Date.now()),
     });
     notificationAskSpentOnDateKey()
       .then((spentOn) => setReminderOfferable(Platform.OS !== 'web' && spentOn === null))
@@ -341,6 +374,7 @@ export function GameChrome({
   const roundCelebrating = roundJustClosed;
   const softAskInputs = {
     week: state?.week ?? 0,
+    cohort: installCohort,
     permissionUnspent,
     softAskShown,
     isWeb: Platform.OS === 'web',
@@ -380,7 +414,7 @@ export function GameChrome({
           setSoftAskShown(true);
           markFirstSessionSoftAskShown().catch(() => {});
           setSoftAskVisible(true);
-          track(EVENTS.FIRST_SESSION_ASK_SHOWN, { week: softAskWeek });
+          track(EVENTS.FIRST_SESSION_ASK_SHOWN, { week: softAskWeek, variant: softAskVariant });
         })
         .catch(() => {});
     }, FIRST_SESSION_ASK_ARM_MS);
@@ -388,7 +422,7 @@ export function GameChrome({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [softAskDue, softAskWeek]);
+  }, [softAskDue, softAskWeek, softAskVariant]);
 
   // What the missions review timer re-checks when it fires.
   const missionsReviewBusy =
@@ -563,13 +597,15 @@ export function GameChrome({
       <FirstSessionAskSheet
         visible={softAskVisible}
         companyName={state.companyName}
+        variant={softAskVariant}
+        tomorrow={softAskVariant === 'come_back_tomorrow' ? notificationContentFor(state) : null}
         onAccept={() => {
-          track(EVENTS.FIRST_SESSION_ASK_ANSWERED, { accepted: true, week: state.week });
+          track(EVENTS.FIRST_SESSION_ASK_ANSWERED, { accepted: true, week: state.week, variant: softAskVariant });
           setSoftAskAccepted(true);
           setSoftAskVisible(false);
         }}
         onDecline={() => {
-          track(EVENTS.FIRST_SESSION_ASK_ANSWERED, { accepted: false, week: state.week });
+          track(EVENTS.FIRST_SESSION_ASK_ANSWERED, { accepted: false, week: state.week, variant: softAskVariant });
           setSoftAskVisible(false);
         }}
         onDismissed={() => {
@@ -602,16 +638,27 @@ export function GameChrome({
                 setDayCompleteVisible(false);
                 track(EVENTS.DAY_COMPLETE_DISMISSED, { action: 'buy_weeks' });
                 // "Find out now" opens the cliffhanger offering, so the price
-                // it quoted is the price the paywall shows; "Pull an
-                // all-nighter" keeps `out_of_weeks`.
-                setBuyAfterSheet({
-                  trigger: agenda?.kind === 'cliffhanger' ? 'cliffhanger' : 'out_of_weeks',
-                  source: dayCompleteSource === 'chip' ? 'chip' : 'day_complete',
-                });
+                // it quoted is the price the paywall shows; "Skip the wait"
+                // keeps `out_of_weeks`.
+                const trigger = agenda?.kind === 'cliffhanger' ? 'cliffhanger' : 'out_of_weeks';
+                const source = dayCompleteSource === 'chip' ? 'chip' : 'day_complete';
+                if (trigger === 'out_of_weeks') {
+                  track(EVENTS.OUT_OF_WEEKS_BUY_TAPPED, {
+                    source,
+                    price_shown: outOfWeeksPrice !== null,
+                    weeks: outOfWeeksPrice?.weeks ?? null,
+                    price_label: outOfWeeksPrice?.priceLabel ?? null,
+                    minutes_until_next_week: minutesUntilNextFreeWeek(weekBudget, Date.now()),
+                    copy_variant: OUT_OF_WEEKS_COPY_VARIANT,
+                  });
+                }
+                setBuyAfterSheet({ trigger, source });
               }
             : undefined
         }
         priceTeaser={priceTeaser}
+        outOfWeeksPrice={outOfWeeksPrice}
+        nextFreeWeekAt={nextFreeWeekAt}
         allNighterOffer={
           firstAllNighterOffered
             ? {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  landsOnLaterCalendarDay,
   REENGAGEMENT_HOUR,
   REMINDER_SEQUENCE,
   secondsUntilNextLocalHour,
@@ -96,5 +97,37 @@ describe('secondsUntilWeeksBack', () => {
 
   it('skips a bank that is already full', () => {
     expect(secondsUntilWeeksBack(at(14), at(14))).toEqual({ skipped: 'passed' });
+  });
+});
+
+describe('secondsUntilReminder with firstOnNextCalendarDay (the d1_hook_v1 cohort)', () => {
+  const opts = { firstOnNextCalendarDay: true };
+
+  it("moves a 7am install's day-1 reminder from today 9am to tomorrow 9am", () => {
+    const now = new Date(2026, 11, 14, 7, 0, 0);
+    expect(secondsUntilReminder(now, 9, 1)).toBe(2 * 3600); // the legacy flow: today
+    expect(secondsUntilReminder(now, 9, 1, opts)).toBe(26 * 3600);
+    expect(landsOnLaterCalendarDay(now, secondsUntilReminder(now, 9, 1, opts))).toBe(true);
+    expect(landsOnLaterCalendarDay(now, secondsUntilReminder(now, 9, 1))).toBe(false);
+  });
+
+  it('shifts the whole sequence with it, so day 3 and day 7 stay two and six days after day 1', () => {
+    const now = new Date(2026, 11, 14, 7, 0, 0);
+    const day1 = secondsUntilReminder(now, 9, 1, opts);
+    expect(secondsUntilReminder(now, 9, 3, opts) - day1).toBe(2 * 86400);
+    expect(secondsUntilReminder(now, 9, 7, opts) - day1).toBe(6 * 86400);
+  });
+
+  it('changes nothing for an install after 9am, which already targets tomorrow', () => {
+    const now = new Date(2026, 11, 14, 20, 30, 0);
+    for (const { day } of REMINDER_SEQUENCE) {
+      expect(secondsUntilReminder(now, 9, day, opts)).toBe(secondsUntilReminder(now, 9, day));
+    }
+  });
+
+  it('rolls over month and year ends', () => {
+    const now = new Date(2026, 11, 31, 6, 0, 0);
+    const at = new Date(now.getTime() + secondsUntilReminder(now, 9, 1, opts) * 1000);
+    expect([at.getFullYear(), at.getMonth(), at.getDate(), at.getHours()]).toEqual([2027, 0, 1, 9]);
   });
 });

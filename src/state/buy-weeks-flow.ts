@@ -5,6 +5,7 @@ import { EVENTS, track } from '@/analytics/events';
 import { paywallVariablesFor, presentWeeksPaywall, purchaseErrorDetails, purchaseErrorProps } from '@/purchases';
 import { cliffhangerTeaserFor } from '@/state/day-close';
 import { useGame } from '@/state/game-store';
+import { minutesUntilNextFreeWeek, OUT_OF_WEEKS_COPY_VARIANT } from '@/state/out-of-weeks-offer';
 import { notePurchaseAttemptFailed, notePurchaseSurfaceWorked, purchasesBlocked } from '@/state/purchase-failure-gate';
 import { notePurchaseFailed } from '@/state/store-review';
 
@@ -106,13 +107,15 @@ export function useBuyWeeksFlow(runIsLive: boolean): {
   open: (trigger: BuyWeeksTrigger, options?: BuyWeeksOpenOptions) => void;
   closeSheet: () => void;
 } {
-  const { reconcileAfterPaywall, state } = useGame();
+  const { reconcileAfterPaywall, state, weekBudget } = useGame();
   // Read at tap time by `open`, which is memoised without `state` so its
   // identity (and every effect keyed to it) doesn't churn every week.
   const stateRef = useRef(state);
+  const weekBudgetRef = useRef(weekBudget);
   useEffect(() => {
     stateRef.current = state;
-  }, [state]);
+    weekBudgetRef.current = weekBudget;
+  }, [state, weekBudget]);
   const [flow, setFlow] = useState<BuyFlow>(IDLE);
   // Synchronous mirror of `flow`, in the same shape as the store's
   // `purchasedWeeksRef`. Two taps landing in the same render both read the old
@@ -177,10 +180,21 @@ export function useBuyWeeksFlow(runIsLive: boolean): {
       // The hosted paywall's `{{ custom.* }}` copy: company and week always,
       // the pinned card's title, teaser, choices, and stakes for the cliffhanger.
       const run = stateRef.current;
+      const minutesUntilNextWeek = minutesUntilNextFreeWeek(weekBudgetRef.current, Date.now());
       const variables = paywallVariablesFor(
-        { companyName: run?.companyName, week: run?.week, card: cliffhangerTeaserFor(run) },
+        {
+          companyName: run?.companyName,
+          week: run?.week,
+          card: cliffhangerTeaserFor(run),
+          minutesUntilNextFreeWeek: minutesUntilNextWeek,
+        },
         trigger,
       );
+      // out_of_weeks only: the free wait the paywall is set against, and which copy led here.
+      const outOfWeeksProps =
+        trigger === 'out_of_weeks'
+          ? { minutes_until_next_week: minutesUntilNextWeek, copy_variant: OUT_OF_WEEKS_COPY_VARIANT }
+          : {};
       presentWeeksPaywall(
         trigger,
         () => {
@@ -190,6 +204,7 @@ export function useBuyWeeksFlow(runIsLive: boolean): {
             source,
             surface: 'revenuecat',
             card_id: trigger === 'cliffhanger' ? (cliffhangerTeaserFor(run)?.cardId ?? null) : null,
+            ...outOfWeeksProps,
           });
         },
         variables,
@@ -220,6 +235,7 @@ export function useBuyWeeksFlow(runIsLive: boolean): {
               track(EVENTS.PURCHASE_COMPLETED, {
                 trigger,
                 source,
+                ...outOfWeeksProps,
                 surface: 'revenuecat',
                 outcome: 'purchased',
                 weeks_granted: weeks,
@@ -238,7 +254,7 @@ export function useBuyWeeksFlow(runIsLive: boolean): {
               });
             }
           } else if (outcome === 'cancelled') {
-            track(EVENTS.PAYWALL_DISMISSED, { trigger, source, surface: 'revenuecat', outcome });
+            track(EVENTS.PAYWALL_DISMISSED, { trigger, source, surface: 'revenuecat', outcome, ...outOfWeeksProps });
           } else if (outcome === 'error') {
             track(EVENTS.PURCHASE_FAILED, {
               trigger,

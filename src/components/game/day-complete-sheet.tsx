@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ActionTip } from '@/components/game/action-tip';
@@ -10,7 +11,8 @@ import { useTheme } from '@/hooks/use-theme';
 import { formatMoney } from '@/lib/format';
 import type { PriceTeaser } from '@/purchases';
 import type { ActionNow, CliffhangerTeaser, TomorrowAgenda } from '@/state/day-close';
-import { WEEK_REGEN_MS, WEEKS_BANK_CAP } from '@/state/week-budget';
+import { outOfWeeksBuyLabel } from '@/state/out-of-weeks-offer';
+import { formatClockCountdown, WEEK_REGEN_MS, WEEKS_BANK_CAP } from '@/state/week-budget';
 
 /**
  * The end-of-day beat: shown once per local day when the week budget runs out,
@@ -37,6 +39,8 @@ export function DayCompleteSheet({
   onRemindMe,
   onDismiss,
   onDismissed,
+  outOfWeeksPrice,
+  nextFreeWeekAt,
 }: {
   visible: boolean;
   companyName: string;
@@ -70,6 +74,14 @@ export function DayCompleteSheet({
   onDismiss: () => void;
   /** The sheet has finished animating away — see `BottomSheet`'s `onDismissed`. */
   onDismissed?: () => void;
+  /**
+   * The live price of the cheapest pack in the out_of_weeks (`weeks`)
+   * offering — quoted on the non-cliffhanger buy button. Never the cliffhanger
+   * offering's price (`priceTeaser`). Null keeps a plain "buy weeks" label.
+   */
+  outOfWeeksPrice?: PriceTeaser | null;
+  /** Epoch ms the next free week lands; the non-cliffhanger buy button sits beside its countdown. */
+  nextFreeWeekAt?: number | null;
 }) {
   // A pinned card turns the close into a cliffhanger: the panel ends on what
   // next week brings, and buying weeks becomes finding out.
@@ -148,6 +160,13 @@ export function DayCompleteSheet({
           variant="secondary"
           onPress={allNighterOffer.onClaim}
         />
+      ) : onBuyWeeks && !cliffhanger ? (
+        <>
+          {/* out_of_weeks: the free option and the paid one side by side, so
+              the button reads as a choice to pay rather than another freebie. */}
+          <NextFreeWeekLine at={visible ? (nextFreeWeekAt ?? null) : null} />
+          <PrimaryButton label={outOfWeeksBuyLabel(outOfWeeksPrice ?? null)} variant="secondary" onPress={onBuyWeeks} />
+        </>
       ) : onBuyWeeks ? (
         <PrimaryButton label={buyLabel(cliffhanger, priceTeaser ?? null)} variant="secondary" onPress={onBuyWeeks} />
       ) : null}
@@ -155,10 +174,31 @@ export function DayCompleteSheet({
   );
 }
 
-/** "Find out now · 20 weeks for $1.99" when a live price is known; the plain labels otherwise. */
+/**
+ * "Find out now · 20 weeks for $1.99" when a live price is known; the plain
+ * label otherwise. Cliffhanger only — the out_of_weeks label is
+ * `outOfWeeksBuyLabel`.
+ */
 function buyLabel(cliffhanger: boolean, priceTeaser: PriceTeaser | null): string {
-  if (!cliffhanger) return 'Pull an all-nighter';
+  if (!cliffhanger) return outOfWeeksBuyLabel(null);
   return priceTeaser ? `Find out now · ${priceTeaser.weeks} weeks for ${priceTeaser.priceLabel}` : 'Find out now';
+}
+
+/** "Next free week in 23m 10s — or skip the wait:", ticking each second while shown. */
+function NextFreeWeekLine({ at }: { at: number | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (at === null) return;
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [at]);
+  if (at === null) return null;
+  return (
+    <ThemedText type="small" themeColor="textSecondary" style={styles.nextFreeWeek}>
+      Next free week in <ThemedText type="smallBold">{formatClockCountdown(Math.max(0, at - now))}</ThemedText> — or
+      skip the wait:
+    </ThemedText>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -179,6 +219,10 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.two,
   },
   stakeValue: {
+    fontVariant: ['tabular-nums'],
+  },
+  nextFreeWeek: {
+    textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
 });
