@@ -111,18 +111,20 @@ async function scheduleReengagementNotification(state: Parameters<typeof notific
  * how many times it backgrounded.
  */
 async function trackDay1ReminderScheduled(now: Date, seconds: number, agendaKind: string): Promise<void> {
+  // The day-1 flow's own measure: legacy installs have no install-day clock.
+  const cohort = await resolveInstallCohort();
+  if (cohort?.cohort !== D1_HOOK_COHORT) return;
   const today = dateKey(now);
   if ((await AsyncStorage.getItem(DAY1_SCHEDULED_TRACKED_DAY_KEY)) === today) return;
   await AsyncStorage.setItem(DAY1_SCHEDULED_TRACKED_DAY_KEY, today);
-  const cohort = await resolveInstallCohort();
-  const since = cohort ? timeSinceAssignment(cohort, now.getTime()) : null;
+  const since = timeSinceAssignment(cohort, now.getTime());
   track(EVENTS.DAY1_REMINDER_SCHEDULED, {
     delay_seconds: seconds,
     hours_until: Math.round((seconds / 3600) * 10) / 10,
     lands_next_calendar_day: landsOnLaterCalendarDay(now, seconds),
     agenda_kind: agendaKind,
-    days_since_install: since?.days ?? null,
-    hours_since_install: since?.hours ?? null,
+    days_since_install: since.days,
+    hours_since_install: since.hours,
   });
 }
 
@@ -132,15 +134,16 @@ async function trackDay1ReminderScheduled(now: Date, seconds: number, agendaKind
  * back on later launches, so the delivery is remembered.
  */
 async function trackDay1ReminderOpened(notification: Notifications.Notification): Promise<void> {
+  const cohort = await resolveInstallCohort();
+  if (cohort?.cohort !== D1_HOOK_COHORT) return;
   const deliveryKey = `${notification.request.identifier}@${notification.date}`;
   if ((await AsyncStorage.getItem(DAY1_OPENED_LAST_KEY)) === deliveryKey) return;
   await AsyncStorage.setItem(DAY1_OPENED_LAST_KEY, deliveryKey);
-  const cohort = await resolveInstallCohort();
-  const since = cohort ? timeSinceAssignment(cohort, Date.now()) : null;
+  const since = timeSinceAssignment(cohort, Date.now());
   const agendaKind = notification.request.content.data?.agenda_kind;
   track(EVENTS.DAY1_REMINDER_OPENED, {
-    days_since_install: since?.days ?? null,
-    hours_since_install: since?.hours ?? null,
+    days_since_install: since.days,
+    hours_since_install: since.hours,
     agenda_kind: typeof agendaKind === 'string' ? agendaKind : null,
   });
 }

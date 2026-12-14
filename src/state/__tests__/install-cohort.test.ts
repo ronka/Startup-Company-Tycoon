@@ -6,6 +6,7 @@ import {
   D1_HOOK_COHORT,
   LEGACY_FOOTPRINT_KEYS,
   parseInstallCohortRecord,
+  RECENT_INSTALL_MS,
   timeSinceAssignment,
 } from '../install-cohort';
 
@@ -29,6 +30,32 @@ describe('classifyInstallCohort', () => {
     expect(classifyInstallCohort(stored, true, NOW)).toEqual({ record: stored, isFresh: false });
     const legacy = { cohort: 'legacy', assignedAt: NOW - 5 } as const;
     expect(classifyInstallCohort(legacy, false, NOW)).toEqual({ record: legacy, isFresh: false });
+  });
+});
+
+describe('classifyInstallCohort with the OS install time', () => {
+  it('rescues a new install whose first session ran the older embedded bundle (launch-1 race)', () => {
+    const installedAt = NOW - 3 * 3_600_000;
+    expect(classifyInstallCohort(null, true, NOW, installedAt)).toEqual({
+      record: { cohort: D1_HOOK_COHORT, assignedAt: NOW, installedAt },
+      isFresh: true,
+    });
+  });
+
+  it('keeps a long-standing install legacy even though the OS install time is known', () => {
+    const installedAt = NOW - RECENT_INSTALL_MS - 1;
+    expect(classifyInstallCohort(null, true, NOW, installedAt).record.cohort).toBe('legacy');
+    expect(classifyInstallCohort(null, true, NOW, null).record.cohort).toBe('legacy');
+  });
+
+  it('ignores an install time from the future (a skewed clock) rather than trusting it', () => {
+    expect(classifyInstallCohort(null, true, NOW, NOW + 60_000).record.cohort).toBe('legacy');
+  });
+
+  it('measures D1 from the OS install time when it has one', () => {
+    const record = { cohort: D1_HOOK_COHORT, assignedAt: NOW, installedAt: NOW - 22 * 3_600_000 } as const;
+    expect(timeSinceAssignment(record, NOW)).toEqual({ hours: 22, days: 1 });
+    expect(parseInstallCohortRecord(JSON.stringify(record))).toEqual(record);
   });
 });
 

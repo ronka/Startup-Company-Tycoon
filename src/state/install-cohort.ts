@@ -11,6 +11,7 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Application from 'expo-application';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 
@@ -40,10 +41,21 @@ export const LEGACY_FOOTPRINT_KEYS = [
   'startup-tycoon/notifications/first-session-soft-ask',
 ] as const;
 
+/**
+ * An install the OS says is younger than this is new, even with a footprint.
+ * Covers the launch-1 race: the 1.1.0 binary waits up to 10s
+ * (`fallbackToCacheTimeout`) for the OTA, so on a slow network a brand-new
+ * install's first session runs the embedded (older) JS, writes a save, and
+ * only reaches this code on launch 2.
+ */
+export const RECENT_INSTALL_MS = 24 * 3_600_000;
+
 export interface InstallCohortRecord {
   cohort: InstallCohort;
-  /** Epoch ms of the first launch that ran this code — the install time, for the new cohort. */
+  /** Epoch ms of the first launch that ran this code. */
   assignedAt: number;
+  /** Epoch ms the OS says the app was installed, when it could tell. The D1 clock for the new cohort. */
+  installedAt?: number;
 }
 
 /** The stored record, or null when it's missing or unreadable. */
@@ -52,7 +64,9 @@ export function parseInstallCohortRecord(raw: string | null): InstallCohortRecor
   try {
     const parsed = JSON.parse(raw) as Partial<InstallCohortRecord>;
     if ((parsed.cohort === D1_HOOK_COHORT || parsed.cohort === 'legacy') && typeof parsed.assignedAt === 'number') {
-      return { cohort: parsed.cohort, assignedAt: parsed.assignedAt };
+      return typeof parsed.installedAt === 'number'
+        ? { cohort: parsed.cohort, assignedAt: parsed.assignedAt, installedAt: parsed.installedAt }
+        : { cohort: parsed.cohort, assignedAt: parsed.assignedAt };
     }
   } catch {
     // Fall through: an unreadable record is treated as missing.
@@ -62,8 +76,9 @@ export function parseInstallCohortRecord(raw: string | null): InstallCohortRecor
 
 /**
  * The cohort for this install. A stored record always wins, so the answer
- * never changes across launches. Without one, any sign of earlier play means
- * an existing install (`legacy`); none means a new install.
+ * never changes across launches. Without one: no sign of earlier play, or an
+ * OS install time under `RECENT_INSTALL_MS` old, means a new install;
+ * anything else is an existing install (`legacy`).
  *
  * `isFresh` is true only on the launch that made the assignment — that launch
  * persists the record and sends `install_cohort_assigned`.
@@ -72,15 +87,36 @@ export function classifyInstallCohort(
   stored: InstallCohortRecord | null,
   hasLegacyFootprint: boolean,
   now: number,
+  installedAt: number | null = null,
 ): { record: InstallCohortRecord; isFresh: boolean } {
   if (stored) return { record: stored, isFresh: false };
-  return { record: { cohort: hasLegacyFootprint ? 'legacy' : D1_HOOK_COHORT, assignedAt: now }, isFresh: true };
+  const recentInstall = installedAt !== null && installedAt <= now && now - installedAt < RECENT_INSTALL_MS;
+  const cohort: InstallCohort = !hasLegacyFootprint || recentInstall ? D1_HOOK_COHORT : 'legacy';
+  const record: InstallCohortRecord =
+    installedAt !== null ? { cohort, assignedAt: now, installedAt } : { cohort, assignedAt: now };
+  return { record, isFresh: true };
 }
 
-/** Whole local-clock hours / days between the assignment and `now` — for the D1 events. */
+/**
+ * Whole hours and local calendar days since the install (the OS install time
+ * when known, else the assignment) — for the D1 events.
+ */
 export function timeSinceAssignment(record: InstallCohortRecord, now: number): { hours: number; days: number } {
-  const ms = Math.max(0, now - record.assignedAt);
-  return { hours: Math.floor(ms / 3_600_000), days: calendarDaysBetween(new Date(record.assignedAt), new Date(now)) };
+  const start = record.installedAt ?? record.assignedAt;
+  const ms = Math.max(0, now - start);
+  return { hours: Math.floor(ms / 3_600_000), days: Math.max(0, calendarDaysBetween(new Date(start), new Date(now))) };
+}
+
+/** The OS install time, or null where it can't be read (web, an error). */
+async function readInstallationTime(): Promise<number | null> {
+  if (Platform.OS === 'web') return null;
+  try {
+    const at = await Application.getInstallationTimeAsync();
+    const ms = at instanceof Date ? at.getTime() : NaN;
+    return Number.isFinite(ms) ? ms : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Local calendar days from `a` to `b` (0 = same day, 1 = the next day). DST-safe: compares local midnights. */
@@ -111,12 +147,14 @@ export function resolveInstallCohort(): Promise<InstallCohortRecord | null> {
       const pairs = await AsyncStorage.multiGet([INSTALL_COHORT_STORAGE_KEY, ...LEGACY_FOOTPRINT_KEYS]);
       const stored = parseInstallCohortRecord(pairs[0]?.[1] ?? null);
       const hasFootprint = pairs.slice(1).some(([, value]) => value !== null);
-      const { record, isFresh } = classifyInstallCohort(stored, hasFootprint, Date.now());
+      // Only needed to rescue a fresh install that already has a footprint.
+      const installedAt = stored || !hasFootprint ? null : await readInstallationTime();
+      const { record, isFresh } = classifyInstallCohort(stored, hasFootprint, Date.now(), installedAt);
       if (isFresh) {
         await AsyncStorage.setItem(INSTALL_COHORT_STORAGE_KEY, JSON.stringify(record));
         track(EVENTS.INSTALL_COHORT_ASSIGNED, {
           install_cohort: record.cohort,
-          reason: record.cohort === 'legacy' ? 'legacy_footprint' : 'fresh_install',
+          reason: record.cohort === 'legacy' ? 'legacy_footprint' : hasFootprint ? 'recent_install' : 'fresh_install',
           $set_once: { install_cohort: record.cohort },
         });
       }

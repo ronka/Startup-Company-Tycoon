@@ -189,8 +189,9 @@ export const EVENTS = {
   /**
    * Once per install, on the first launch that runs the cohort code — `{
    * install_cohort, reason }`. `install_cohort` is 'd1_hook_v1' for a brand-new
-   * install (the day-1 retention flow) or 'legacy' for one that existed before
-   * it; it is also set once as a person property and registered as a super
+   * install (no sign of earlier play, or an OS install time under 24h old —
+   * `reason` is 'fresh_install' / 'recent_install') or 'legacy' for one that
+   * existed before it (`reason: 'legacy_footprint'`); it is also set once as a person property and registered as a super
    * property on every event. The D1 cohort's start event.
    */
   INSTALL_COHORT_ASSIGNED: 'install_cohort_assigned',
@@ -199,7 +200,8 @@ export const EVENTS = {
    * `{ delay_seconds, hours_until, lands_next_calendar_day, agenda_kind,
    * days_since_install, hours_since_install }`. At most once per local day per
    * install (the re-engagement sequence reschedules on every backgrounding;
-   * this counts installs, not reschedules). Read with `install_cohort`.
+   * this counts installs, not reschedules). `d1_hook_v1` installs only;
+   * `days_since_install` is 0 on the install day.
    */
   DAY1_REMINDER_SCHEDULED: 'day1_reminder_scheduled',
   /**
@@ -207,6 +209,7 @@ export const EVENTS = {
    * days_since_install, hours_since_install, agenda_kind }`. Deduplicated per
    * delivered notification (iOS can hand back the same response on later
    * launches, which still double-counts `notification_opened`).
+   * `d1_hook_v1` installs only.
    */
   DAY1_REMINDER_OPENED: 'day1_reminder_opened',
   /**
