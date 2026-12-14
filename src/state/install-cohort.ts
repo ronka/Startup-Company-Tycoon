@@ -12,6 +12,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { EVENTS, track } from '@/analytics/events';
 import { posthog } from '@/analytics/posthog';
@@ -102,6 +103,8 @@ let resolved: InstallCohortRecord | null = null;
  * every caller reads as "not the new flow".
  */
 export function resolveInstallCohort(): Promise<InstallCohortRecord | null> {
+  // Web server rendering (`web.output: "server"`) has no storage; the client resolves it.
+  if (Platform.OS === 'web' && typeof window === 'undefined') return Promise.resolve(null);
   if (resolution) return resolution;
   resolution = (async () => {
     try {
