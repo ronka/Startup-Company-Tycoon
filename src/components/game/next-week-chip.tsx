@@ -52,6 +52,9 @@ export function NextWeekChip({
   const pending = !!state.pendingEvent;
   const freeWeeks = weekBudget?.weeksRemaining ?? 0;
   const purchased = purchasedWeeks?.weeksRemaining ?? 0;
+  // The dots stop at the bank cap; the new-install grant starts above it, so
+  // the overflow rides on the same "+N" as purchased weeks.
+  const beyondDots = Math.max(0, freeWeeks - WEEKS_BANK_CAP) + purchased;
   // At the wall with nowhere to buy, the chip is a clock, not a call to action.
   const muted = pending || (exhausted && !purchasesAvailable);
   const ink = muted ? theme.textMuted : theme.accentInk;
@@ -60,7 +63,7 @@ export function NextWeekChip({
     ? purchasesAvailable
       ? "Next week. Out of free weeks. Shows what's next and ways to keep playing."
       : 'Out of free weeks. A free week comes back soon.'
-    : `Next week. ${freeWeeks} of ${WEEKS_BANK_CAP} free weeks${purchased > 0 ? ` plus ${purchased} purchased` : ''} remaining.`;
+    : `Next week. ${freeWeeks > WEEKS_BANK_CAP ? freeWeeks : `${freeWeeks} of ${WEEKS_BANK_CAP}`} free weeks${purchased > 0 ? ` plus ${purchased} purchased` : ''} remaining.`;
 
   return (
     <Pressable
@@ -111,9 +114,9 @@ export function NextWeekChip({
               />
             ))}
           </View>
-          {purchased > 0 ? (
+          {beyondDots > 0 ? (
             <ThemedText type="footnote" style={[styles.purchased, { color: ink }]}>
-              +{purchased}
+              +{beyondDots}
             </ThemedText>
           ) : null}
         </View>

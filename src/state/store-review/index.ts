@@ -18,6 +18,8 @@ export function reportReviewSuppressed(_trigger: ReviewTrigger, _reason: ReviewS
 
 export function notePurchaseFailed(): void {}
 
+export async function markInstallDay(): Promise<void> {}
+
 export async function resetReviewGateForDev(): Promise<void> {}
 
 export async function forceReviewForDev(): Promise<void> {}

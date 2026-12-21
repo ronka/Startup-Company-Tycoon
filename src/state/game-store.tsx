@@ -59,7 +59,7 @@ import {
 import { initialRunHistory, isNewBest, recordRun, type RunHistory } from '@/state/run-history';
 import { finishedMissions, reviewMomentBlockedBy } from '@/state/review-ask';
 import { maxWeekReached, milestonesCrossed } from '@/state/run-milestones';
-import { reportReviewSuppressed, requestReviewOnce } from '@/state/store-review';
+import { markInstallDay, reportReviewSuppressed, requestReviewOnce } from '@/state/store-review';
 import {
   canRedeemRevive,
   creditReviveTransaction,
@@ -169,6 +169,9 @@ export async function loadWeekBudget(isNewInstall: boolean): Promise<WeekBudget>
     trackRegen(saved, refreshed, 'launch');
     return refreshed;
   }
+  // No save and no budget is a true first launch: the one place the install
+  // day is stamped (a save cleared later still leaves its budget behind).
+  if (isNewInstall) markInstallDay().catch(() => {});
   return initialWeekBudget(now, isNewInstall ? INITIAL_FREE_WEEKS : WEEKS_BANK_CAP);
 }
 

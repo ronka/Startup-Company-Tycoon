@@ -12,6 +12,15 @@
  * `game-chrome.tsx` and `notification-permission.ts`.
  */
 
+/**
+ * Off since Dec 2026. At week 3 it spent the OS's one permission shot before
+ * players had a reason to want pushes: 50 of 72 said yes to the sheet, then
+ * only 14 granted the OS dialog, and one notification was opened in a month.
+ * With the wall moved later, the wall's own "Notify me" (refill alert) is the
+ * ask. The gate below stays intact and tested so this can be turned back on.
+ */
+export const FIRST_SESSION_ASK_ENABLED = false;
+
 /** The first week the soft ask may appear: far enough in that the player has felt the loop. */
 export const FIRST_SESSION_ASK_WEEK = 3;
 

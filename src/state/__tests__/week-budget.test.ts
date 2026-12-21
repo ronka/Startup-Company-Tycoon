@@ -41,9 +41,19 @@ describe('initialWeekBudget', () => {
     expect(initialWeekBudget(T0)).toEqual({ weeksRemaining: WEEKS_BANK_CAP, regenFrom: null });
   });
 
-  it('clamps to the bank cap, and starts the clock when it starts below it', () => {
-    expect(initialWeekBudget(T0, 50).weeksRemaining).toBe(WEEKS_BANK_CAP);
+  it('may start above the bank cap, idle, and starts the clock when it starts below it', () => {
+    expect(initialWeekBudget(T0, 25)).toEqual({ weeksRemaining: 25, regenFrom: null });
+    expect(initialWeekBudget(T0, -3).weeksRemaining).toBe(0);
     expect(initialWeekBudget(T0, 4)).toEqual({ weeksRemaining: 4, regenFrom: T0.getTime() });
+  });
+
+  it('spends a bank above the cap without regen, then accrues once below it', () => {
+    let budget = initialWeekBudget(T0, WEEKS_BANK_CAP + 2);
+    budget = refreshWeekBudget(spendWeek(budget, T0), at(WEEK_REGEN_MS * 5));
+    expect(budget).toMatchObject({ weeksRemaining: WEEKS_BANK_CAP + 1, regenFrom: null });
+    budget = refreshWeekBudget(spendWeek(spendWeek(budget, T0), T0), T0);
+    expect(budget).toEqual({ weeksRemaining: WEEKS_BANK_CAP - 1, regenFrom: T0.getTime() });
+    expect(refreshWeekBudget(budget, at(WEEK_REGEN_MS)).weeksRemaining).toBe(WEEKS_BANK_CAP);
   });
 });
 

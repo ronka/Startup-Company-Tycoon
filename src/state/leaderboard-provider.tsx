@@ -43,7 +43,15 @@ const UPLOAD_DEBOUNCE_MS = 1_500;
 const RETRY_MS = 60_000;
 const RANK_DEBOUNCE_MS = 800;
 
-export type JoinSource = 'week5' | 'hq' | 'market' | 'settings' | 'board';
+export type JoinSource = 'week5' | 'hq' | 'market' | 'settings' | 'board' | 'game_over';
+
+/**
+ * Off since Dec 2026: the automatic week-5 sheet was declined by 90% of the
+ * players who saw it (83 of 92), mostly in their first ten minutes. The ask
+ * now comes at the end of a run, on the game-over screen, where there's a
+ * final score worth posting. HQ, Market, Settings and the board still offer it.
+ */
+const AUTO_OPT_IN_PROMPT_ENABLED = false;
 
 interface LeaderboardContextValue {
   /** Null until loaded. */
@@ -64,8 +72,12 @@ interface LeaderboardContextValue {
   openJoin: (source: JoinSource) => void;
   /** Closes the sheet without joining. */
   dismissJoin: (reason: 'dismissed' | 'cancelled' | 'error') => void;
-  /** Sign in if needed, then opt in and publish the current run. */
-  join: () => Promise<'joined' | 'cancelled' | 'error'>;
+  /**
+   * Sign in if needed, then opt in and publish the current run. `source`
+   * names the door for analytics when the player joined without the sheet
+   * (the game-over card); otherwise the open sheet's source is used.
+   */
+  join: (source?: JoinSource) => Promise<'joined' | 'cancelled' | 'error'>;
   /** Stop publishing and unpublish everything this device put up. */
   leave: () => void;
   /** Whether the player closed the HQ rank card for the current run. */
@@ -297,7 +309,7 @@ export function LeaderboardProvider({ children }: { children: ReactNode }) {
     [joinSource],
   );
 
-  const join = useCallback(async (): Promise<'joined' | 'cancelled' | 'error'> => {
+  const join = useCallback(async (source?: JoinSource): Promise<'joined' | 'cancelled' | 'error'> => {
     if (!accountAvailable) return 'error';
     if (account.status !== 'signed-in') {
       const outcome = await signInWithApple();
@@ -310,7 +322,7 @@ export function LeaderboardProvider({ children }: { children: ReactNode }) {
       if (snapshot) applyPrefs((p) => enqueueSnapshot(p, id, snapshot));
     }
     track(EVENTS.LEADERBOARD_OPTIN_ACCEPTED, {
-      source: joinSource ?? 'unknown',
+      source: source ?? joinSource ?? 'unknown',
       $set: { leaderboard_opt_in: true },
     });
     setJoinSource(null);
@@ -341,7 +353,7 @@ export function LeaderboardProvider({ children }: { children: ReactNode }) {
     // `!loading`: the save hydrates well before the launch pipeline settles, and
     // the daily standup card lands after it — asking any earlier would put the
     // sheet up just in time for that card to present on top of it.
-    promptDue: accountAvailable && !loading && prefs !== null && shouldPromptOptIn(prefs, state),
+    promptDue: AUTO_OPT_IN_PROMPT_ENABLED && accountAvailable && !loading && prefs !== null && shouldPromptOptIn(prefs, state),
     joinSource,
     openJoin,
     dismissJoin,
