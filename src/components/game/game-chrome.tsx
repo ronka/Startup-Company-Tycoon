@@ -20,7 +20,7 @@ import { isNotableWeek } from '@/game/digest';
 import { deriveWeeklyStats } from '@/lib/derived-stats';
 import { actionNowFor, cliffhangerTeaserFor, tomorrowAgendaFor, type ActionNow } from '@/state/day-close';
 import type { BuyWeeksSource, BuyWeeksTrigger, useBuyWeeksFlow } from '@/state/buy-weeks-flow';
-import { firstSessionAskDue } from '@/state/first-session-ask';
+import { FIRST_SESSION_ASK_ENABLED, firstSessionAskDue } from '@/state/first-session-ask';
 import { DAY_COMPLETE_STORAGE_KEY, useGame } from '@/state/game-store';
 import { useLeaderboard } from '@/state/leaderboard-provider';
 import {
@@ -358,6 +358,7 @@ export function GameChrome({
       missionsReviewPending,
   };
   const softAskDue =
+    FIRST_SESSION_ASK_ENABLED &&
     !softAskBusy &&
     firstSessionAskDue({
       ...softAskInputs,
@@ -457,7 +458,7 @@ export function GameChrome({
         leaderboard.promptDue ||
         leaderboard.joinSource !== null ||
         // The soft ask is about to take this very dismissal.
-        firstSessionAskDue({ ...softAskInputs, recapSettled: true }),
+        (FIRST_SESSION_ASK_ENABLED && firstSessionAskDue({ ...softAskInputs, recapSettled: true })),
     });
     if (action === 'suppress') {
       settleMissionsReview();

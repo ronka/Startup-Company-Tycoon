@@ -24,7 +24,9 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
 
 import { EVENTS, track } from '@/analytics/events';
+import { dateKey } from '@/state/week-budget';
 import {
+  isInstallDay,
   parseReviewAskRecord,
   recordReviewAsk,
   reviewAskBlockedBy,
@@ -33,6 +35,17 @@ import {
 } from '@/state/review-ask';
 
 const REVIEW_ASK_KEY = 'startup-tycoon/store-review/asks';
+/** The local day (`dateKey`) a brand-new install first launched. Absent on installs from before Dec 2026. */
+const INSTALL_DAY_KEY = 'startup-tycoon/store-review/install-day';
+
+/**
+ * Stamp today as the install day. Called once, by the store, when a launch
+ * proves this is a brand-new install. Best-effort: a failed write only means
+ * the first-day rule doesn't apply to this install.
+ */
+export async function markInstallDay(): Promise<void> {
+  await AsyncStorage.setItem(INSTALL_DAY_KEY, dateKey(new Date())).catch(() => {});
+}
 
 /**
  * `expo-store-review` must never be required on a binary that doesn't contain the
@@ -150,6 +163,14 @@ export async function requestReviewOnce(trigger: ReviewTrigger): Promise<void> {
     if (!StoreReview || !(await StoreReview.isAvailableAsync())) {
       reviewAskStarted = false;
       reportSuppressed(trigger, 'unavailable');
+      return;
+    }
+
+    const installDay = await AsyncStorage.getItem(INSTALL_DAY_KEY).catch(() => null);
+    if (isInstallDay(installDay, dateKey(new Date()))) {
+      // Not latched for the launch: the same session can run past midnight.
+      reviewAskStarted = false;
+      reportSuppressed(trigger, 'install_day');
       return;
     }
 

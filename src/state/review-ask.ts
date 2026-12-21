@@ -39,7 +39,8 @@ export type ReviewSuppressedReason =
   | 'notification_ask_same_day'
   | 'purchase_failed'
   | 'insolvent'
-  | 'modal_busy';
+  | 'modal_busy'
+  | 'install_day';
 
 export interface ReviewAskRecord {
   /** How many times the native sheet has been requested, ever. */
@@ -88,6 +89,17 @@ export function reviewAskBlockedBy(
     return 'cooldown';
   }
   return null;
+}
+
+/**
+ * True on the local calendar day the app was installed. No review ask lands
+ * then (Dec 2026): 62 of 66 asks in a month came from `missions_complete` at a
+ * median of week 6, about five minutes into a first session, and almost none
+ * of those players came back the next day. A day-two win is a better moment.
+ * `null` — an install from before the day was recorded — is never the install day.
+ */
+export function isInstallDay(installDateKey: string | null, todayKey: string): boolean {
+  return installDateKey !== null && installDateKey === todayKey;
 }
 
 export function canAskForReview(record: ReviewAskRecord, nowMs: number): boolean {

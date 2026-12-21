@@ -6,6 +6,7 @@ import {
   canAskForReview,
   finishedMissions,
   initialReviewAskRecord,
+  isInstallDay,
   missionsReviewOnRecapDismiss,
   notificationAskSettled,
   parseReviewAskRecord,
@@ -138,5 +139,16 @@ describe('missions_complete arming', () => {
 
   it('suppresses on an insolvent run, like the funding-round ask', () => {
     expect(missionsReviewOnRecapDismiss({ armed: true, insolvent: true, otherSurfaceDue: false })).toBe('suppress');
+  });
+});
+
+describe('isInstallDay', () => {
+  it('holds asks on the install day only', () => {
+    expect(isInstallDay('2026-12-21', '2026-12-21')).toBe(true);
+    expect(isInstallDay('2026-12-21', '2026-12-22')).toBe(false);
+  });
+
+  it('never holds installs from before the day was recorded', () => {
+    expect(isInstallDay(null, '2026-12-21')).toBe(false);
   });
 });

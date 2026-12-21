@@ -18,11 +18,14 @@ export const WEEK_REGEN_MS = 36 * 60_000;
 /** The free budget never banks past this many weeks, however long the player is away. */
 export const WEEKS_BANK_CAP = 10;
 /**
- * Free weeks on a brand-new install. Shipped from the `initial-free-weeks-v1`
- * experiment (Sep 2026): players advanced ~80% more weeks with no drop in
- * next-day return. Clamped to `WEEKS_BANK_CAP`.
+ * Free weeks on a brand-new install. Was 10, shipped from the
+ * `initial-free-weeks-v1` experiment (Sep 2026). Raised to 25 in Dec 2026: at
+ * 10 the wall landed about 7 minutes into the first session, and 58 of 104 new
+ * players who played a week stopped for good at week 10 or 13. A one-time
+ * grant, so unlike regen it may start above `WEEKS_BANK_CAP`; nothing accrues
+ * until play brings the bank back below the cap.
  */
-export const INITIAL_FREE_WEEKS = 10;
+export const INITIAL_FREE_WEEKS = 25;
 
 export interface WeekBudget {
   weeksRemaining: number;
@@ -51,9 +54,13 @@ export function dateKey(now: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-/** A brand-new budget. Starts accruing straight away if it starts below the cap. */
+/**
+ * A brand-new budget. Starts accruing straight away if it starts below the cap.
+ * May start above the cap (the new-install grant); `refreshWeekBudget` and
+ * `spendWeek` leave a bank above the cap alone until play spends it down.
+ */
 export function initialWeekBudget(now: Date, initialWeeks = WEEKS_BANK_CAP): WeekBudget {
-  const weeksRemaining = Math.max(0, Math.min(WEEKS_BANK_CAP, initialWeeks));
+  const weeksRemaining = Math.max(0, initialWeeks);
   return { weeksRemaining, regenFrom: weeksRemaining < WEEKS_BANK_CAP ? now.getTime() : null };
 }
 

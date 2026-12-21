@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EVENTS, track } from '@/analytics/events';
 import { retireAllHints } from '@/components/game/first-run-hint';
+import { GameOverLeaderboardCard } from '@/components/game/game-over-leaderboard-card';
 import { PaywallFooter } from '@/components/game/paywall-footer';
 import { PrimaryButton } from '@/components/game/primary-button';
 import { Sparkline } from '@/components/game/sparkline';
@@ -444,6 +445,9 @@ export default function GameOverScreen() {
             <StatTile icon={STAT_ICON.team} label="Team" value={formatCount(headcountTotal(state))} />
           </View>
         )}
+
+        {/* Never beside the bailout offer: one ask at a time on this screen. */}
+        {canBailout ? null : <GameOverLeaderboardCard isNewBest={lastRunWasBest} />}
       </ScrollView>
 
       {canBailout ? (
